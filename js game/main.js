@@ -1,4 +1,5 @@
 const $logs = document.querySelector('#logs');
+const $clicksLeft = document.querySelector('#clicks-left');
 
 const character = {
   name: 'Pikachu',
@@ -20,9 +21,7 @@ const enemy = {
   changeHP,
 };
 
-function random(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-}
+const random = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 
 function renderHP() {
   const { damageHP, defaultHP, elHP, elProgressbar } = this;
@@ -43,7 +42,7 @@ function generateLog(firstPerson, secondPerson, damage) {
   const { name: firstName, damageHP, defaultHP } = firstPerson;
   const { name: secondName } = secondPerson;
 
-  const template = logs[random(0, logs.length - 1)];
+  const template = logs[random(0, logs.length - 1)] || logs[0];
   const actionText = template
     .replace('[ПЕРСОНАЖ №1]', firstName)
     .replace('[ПЕРСОНАЖ №2]', secondName);
@@ -51,13 +50,19 @@ function generateLog(firstPerson, secondPerson, damage) {
   return `${actionText} -${damage} [${damageHP}/${defaultHP}]`;
 }
 
-function addLogToDOM(text) {
+const addLogToDOM = (text) => {
   if (!$logs) return;
 
   const $p = document.createElement('p');
   $p.innerText = text;
   $logs.insertBefore($p, $logs.children[0]);
-}
+};
+
+const disableButtons = () => {
+  document.querySelectorAll('.control .button').forEach((btn) => {
+    btn.disabled = true;
+  });
+};
 
 function changeHP(count) {
   const attacker = this === character ? enemy : character;
@@ -78,35 +83,67 @@ function changeHP(count) {
   addLogToDOM(generateLog(this, attacker, actualDamage));
 }
 
-function disableButtons() {
-  const btnKick = document.getElementById('btn-kick');
-  const btnSpecial = document.getElementById('btn-special');
-
-  if (btnKick) btnKick.disabled = true;
-  if (btnSpecial) btnSpecial.disabled = true;
-}
-
-function makeKick({ enemyMin, enemyMax, charMin = 5, charMax = 20 }) {
+const makeKick = ({ enemyMin, enemyMax, charMin = 5, charMax = 20 }) => {
   enemy.changeHP(random(enemyMin, enemyMax));
 
   if (enemy.damageHP > 0) {
     character.changeHP(random(charMin, charMax));
   }
-}
+};
+
+const createClickCounter = (maxClicks = 4) => {
+  let clicks = 0;
+
+  return {
+    getRemaining: () => Math.max(maxClicks - clicks, 0),
+    useClick: (buttonLabel) => {
+      if (clicks >= maxClicks) {
+        return { allowed: false, remaining: 0 };
+      }
+
+      clicks += 1;
+      const remaining = maxClicks - clicks;
+      console.log(`[${buttonLabel}] Натискань: ${clicks}/${maxClicks}. Залишилось кліків: ${remaining}`);
+      return { allowed: true, remaining };
+    },
+  };
+};
+
+const playerClicks = createClickCounter(4);
+
+const updateClicksUI = (remaining) => {
+  if ($clicksLeft) {
+    $clicksLeft.innerText = `Осталось кликов: ${remaining}`;
+  }
+};
 
 character.renderHP();
 enemy.renderHP();
+updateClicksUI(playerClicks.getRemaining());
 
-const $btnKick = document.getElementById('btn-kick');
-if ($btnKick) {
-  $btnKick.addEventListener('click', function () {
-    makeKick({ enemyMin: 10, enemyMax: 25 });
-  });
-}
+const handleAttackClick = (buttonLabel, attackConfig) => {
+  const { allowed, remaining } = playerClicks.useClick(buttonLabel);
+  if (!allowed) return;
 
-const $btnSpecial = document.getElementById('btn-special');
-if ($btnSpecial) {
-  $btnSpecial.addEventListener('click', function () {
-    makeKick({ enemyMin: 20, enemyMax: 40, charMin: 10, charMax: 25 });
-  });
-}
+  updateClicksUI(remaining);
+  attackConfig();
+
+  if (remaining === 0 && enemy.damageHP > 0) {
+    addLogToDOM(`У ${character.name} закончились клики! ${character.name} проиграл бой.`);
+    alert(`У ${character.name} закончились клики! ${character.name} проиграл бой!`);
+    disableButtons();
+  }
+};
+
+const buttonsConfig = [
+  { selector: '#btn-kick', action: () => makeKick({ enemyMin: 10, enemyMax: 25 }) },
+  { selector: '#btn-special', action: () => makeKick({ enemyMin: 20, enemyMax: 40, charMin: 10, charMax: 25 }) },
+];
+
+buttonsConfig.forEach(({ selector, action }) => {
+  const $btn = document.querySelector(selector);
+  if (!$btn) return;
+
+  const label = $btn.innerText.trim() || selector;
+  $btn.addEventListener('click', () => handleAttackClick(label, action));
+});
